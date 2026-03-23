@@ -8,7 +8,6 @@ from django.utils import timezone
 from datetime import timedelta
 import json
 import csv
-import pandas as pd
 from django.http import HttpResponse
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
@@ -20,6 +19,7 @@ from reportlab.lib.units import inch
 
 from .models import Complaint, Category
 from .forms import ComplaintForm
+from ml_spam.ml_models import spam_ml
 
 # 🔐 AUTHENTICATION VIEWS
 def home(request):
@@ -28,7 +28,7 @@ def home(request):
         if request.user.is_staff:
             return redirect('admin_dashboard')
         else:
-            return redirect('submit_complaint')  # Regular users go to submit page
+            return redirect('submit_complaint')
     return render(request, 'complaints/index.html')
 
 def login_view(request):
@@ -49,7 +49,7 @@ def login_view(request):
                 if user.is_staff:
                     return redirect('admin_dashboard')
                 else:
-                    return redirect('submit_complaint')  # Regular users go to submit page
+                    return redirect('submit_complaint')
             else:
                 messages.error(request, "Invalid email or password")
         except User.DoesNotExist:
@@ -104,14 +104,33 @@ def logout_view(request):
 # 📝 COMPLAINT VIEWS (ALL require login)
 @login_required(login_url='home')
 def submit_complaint(request):
-    """Submit a complaint - now the main page for regular users"""
+    """Submit a complaint with ML spam detection"""
     if request.method == "POST":
         form = ComplaintForm(request.POST, request.FILES)
         if form.is_valid():
             complaint = form.save(commit=False)
             complaint.submitted_by = request.user
+            
+            # Run spam detection
+            complaint_text = f"{complaint.description} {complaint.location}"
+            is_spam, confidence = spam_ml.predict(complaint_text)
+            
+            complaint.is_spam = is_spam
+            complaint.spam_confidence = confidence
+            complaint.spam_detection_method = 'ml' if spam_ml.is_trained else 'rule'
             complaint.save()
-            messages.success(request, f'Complaint submitted successfully! Your tracking code is: {complaint.tracking_code}')
+            
+            if is_spam:
+                messages.warning(
+                    request,
+                    f'⚠️ Your complaint has been flagged for review.\nTracking Code: {complaint.tracking_code}'
+                )
+            else:
+                messages.success(
+                    request,
+                    f'✅ Complaint submitted successfully!\nTracking Code: {complaint.tracking_code}'
+                )
+            
             return redirect('complaint_success', tracking_code=complaint.tracking_code)
     else:
         form = ComplaintForm()
@@ -184,6 +203,12 @@ def admin_dashboard(request):
     pending_count = complaints.filter(status='pending').count()
     resolved_count = complaints.filter(status='resolved').count()
     in_progress_count = complaints.filter(status='in_progress').count()
+    spam_count = complaints.filter(is_spam=True).count()
+    pending_review = complaints.filter(is_spam=True, reviewed_by_admin=False).count()
+    
+    # ML Model stats
+    ml_trained = spam_ml.is_trained
+    ml_accuracy = spam_ml.training_accuracy if hasattr(spam_ml, 'training_accuracy') else 0
     
     # 📊 CHART DATA
     # Status Chart
@@ -225,6 +250,10 @@ def admin_dashboard(request):
         'pending_count': pending_count,
         'resolved_count': resolved_count,
         'in_progress_count': in_progress_count,
+        'spam_count': spam_count,
+        'pending_review': pending_review,
+        'ml_trained': ml_trained,
+        'ml_accuracy': f"{ml_accuracy:.1%}" if ml_accuracy else "Not trained",
         'status_data_json': json.dumps(status_data),
         'category_data_json': json.dumps(category_data),
         'time_data_json': json.dumps(time_data),
@@ -313,6 +342,79 @@ def manage_categories(request):
     
     return render(request, 'complaints/manage_categories.html', {'categories': categories})
 
+# 🤖 ML SPAM DETECTION VIEWS
+@login_required(login_url='home')
+def train_ml_model(request):
+    """Train ML model on reviewed complaints"""
+    if not request.user.is_staff:
+        messages.error(request, 'Access denied')
+        return redirect('submit_complaint')
+    
+    reviewed_complaints = Complaint.objects.filter(reviewed_by_admin=True)
+    
+    if reviewed_complaints.count() < 5:
+        messages.warning(
+            request,
+            f'Need at least 5 reviewed complaints to train ML model. '
+            f'Currently have {reviewed_complaints.count()}. Please review more complaints first.'
+        )
+        return redirect('admin_dashboard')
+    
+    training_data = []
+    for complaint in reviewed_complaints:
+        text = f"{complaint.description} {complaint.location}"
+        is_spam = complaint.manually_deleted or (complaint.is_spam and not complaint.manually_deleted)
+        training_data.append({'text': text, 'is_spam': is_spam})
+    
+    result = spam_ml.train_model(training_data)
+    
+    if result:
+        messages.success(
+            request,
+            f'✅ ML Model trained successfully!\n'
+            f'Accuracy: {result["accuracy"]:.1%}\n'
+            f'Samples used: {result["samples"]}'
+        )
+    else:
+        messages.error(request, 'Failed to train ML model. Need more data.')
+    
+    return redirect('admin_dashboard')
+
+@login_required(login_url='home')
+def review_spam(request):
+    """Review spam-flagged complaints"""
+    if not request.user.is_staff:
+        messages.error(request, 'Access denied')
+        return redirect('submit_complaint')
+    
+    spam_complaints = Complaint.objects.filter(is_spam=True, reviewed_by_admin=False).order_by('-spam_confidence')
+    
+    if request.method == "POST":
+        complaint_id = request.POST.get('complaint_id')
+        action = request.POST.get('action')
+        complaint = get_object_or_404(Complaint, id=complaint_id)
+        
+        if action == 'approve':
+            complaint.is_spam = False
+            complaint.reviewed_by_admin = True
+            complaint.save()
+            messages.success(request, f'Complaint {complaint.tracking_code} marked as legitimate.')
+        
+        elif action == 'delete':
+            complaint.manually_deleted = True
+            complaint.reviewed_by_admin = True
+            complaint.save()
+            messages.success(request, f'Spam complaint {complaint.tracking_code} deleted.')
+        
+        return redirect('review_spam')
+    
+    context = {
+        'complaints': spam_complaints,
+        'spam_count': spam_complaints.count(),
+    }
+    
+    return render(request, 'complaints/review_spam.html', context)
+
 # 📊 EXPORT FUNCTIONS
 @login_required(login_url='home')
 def export_complaints_excel(request):
@@ -355,12 +457,13 @@ def export_complaints_excel(request):
     ws_summary.append(['In Progress', complaints.filter(status='in_progress').count()])
     ws_summary.append(['Resolved', complaints.filter(status='resolved').count()])
     ws_summary.append(['Rejected', complaints.filter(status='rejected').count()])
+    ws_summary.append(['Flagged as Spam', complaints.filter(is_spam=True).count()])
     
     # Complaints Sheet
     ws_complaints = wb.create_sheet("All Complaints")
     
     headers = ['Tracking Code', 'Complainant', 'Email', 'Category', 'Description', 
-               'Location', 'Status', 'Date Submitted', 'Has Image']
+               'Location', 'Status', 'Is Spam', 'Date Submitted', 'Has Image']
     
     for col, header in enumerate(headers, 1):
         cell = ws_complaints.cell(row=1, column=col, value=header)
@@ -376,8 +479,9 @@ def export_complaints_excel(request):
         ws_complaints.cell(row=row, column=5, value=complaint.description)
         ws_complaints.cell(row=row, column=6, value=complaint.location)
         ws_complaints.cell(row=row, column=7, value=complaint.get_status_display())
-        ws_complaints.cell(row=row, column=8, value=complaint.created_at.strftime('%Y-%m-%d %H:%M'))
-        ws_complaints.cell(row=row, column=9, value='Yes' if complaint.image else 'No')
+        ws_complaints.cell(row=row, column=8, value='Yes' if complaint.is_spam else 'No')
+        ws_complaints.cell(row=row, column=9, value=complaint.created_at.strftime('%Y-%m-%d %H:%M'))
+        ws_complaints.cell(row=row, column=10, value='Yes' if complaint.image else 'No')
     
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     response['Content-Disposition'] = f'attachment; filename=complaints_{timezone.now().strftime("%Y%m%d")}.xlsx'
@@ -408,8 +512,11 @@ def export_complaints_csv(request):
     response['Content-Disposition'] = f'attachment; filename=complaints_{timezone.now().strftime("%Y%m%d")}.csv'
     
     writer = csv.writer(response)
+    writer.writerow(['BARANGAY COMPLAINT SYSTEM REPORT'])
+    writer.writerow([f'Generated: {timezone.now().strftime("%B %d, %Y %I:%M %p")}'])
+    writer.writerow([])
     writer.writerow(['Tracking Code', 'Complainant', 'Email', 'Category', 'Description', 
-                     'Location', 'Status', 'Date Submitted', 'Has Image'])
+                     'Location', 'Status', 'Is Spam', 'Date Submitted', 'Has Image'])
     
     for complaint in complaints:
         writer.writerow([
@@ -420,6 +527,7 @@ def export_complaints_csv(request):
             complaint.description,
             complaint.location,
             complaint.get_status_display(),
+            'Yes' if complaint.is_spam else 'No',
             complaint.created_at.strftime('%Y-%m-%d %H:%M'),
             'Yes' if complaint.image else 'No'
         ])
@@ -474,6 +582,7 @@ def export_complaints_pdf(request):
         ['In Progress', complaints.filter(status='in_progress').count()],
         ['Resolved', complaints.filter(status='resolved').count()],
         ['Rejected', complaints.filter(status='rejected').count()],
+        ['Flagged as Spam', complaints.filter(is_spam=True).count()],
     ]
     
     stats_table = Table(stats_data, colWidths=[2*inch, 1*inch])
@@ -491,7 +600,7 @@ def export_complaints_pdf(request):
     elements.append(Paragraph("Complaint Details", styles['Heading2']))
     elements.append(Spacer(1, 0.1*inch))
     
-    table_data = [['Tracking', 'Complainant', 'Category', 'Status', 'Date']]
+    table_data = [['Tracking', 'Complainant', 'Category', 'Status', 'Is Spam', 'Date']]
     
     for complaint in complaints[:20]:
         table_data.append([
@@ -499,10 +608,11 @@ def export_complaints_pdf(request):
             complaint.submitted_by.get_full_name() or complaint.submitted_by.username if complaint.submitted_by else 'Anonymous',
             complaint.category.name if complaint.category else 'Uncategorized',
             complaint.get_status_display(),
+            'Yes' if complaint.is_spam else 'No',
             complaint.created_at.strftime('%Y-%m-%d')
         ])
     
-    complaint_table = Table(table_data, colWidths=[1*inch, 1.5*inch, 1.2*inch, 1*inch, 1.2*inch])
+    complaint_table = Table(table_data, colWidths=[1*inch, 1.5*inch, 1.2*inch, 1*inch, 0.8*inch, 1.2*inch])
     complaint_table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#4E73DF')),
         ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),

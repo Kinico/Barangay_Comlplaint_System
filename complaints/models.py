@@ -39,5 +39,12 @@ class Complaint(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     
+    # Spam Detection Fields
+    is_spam = models.BooleanField(default=False, help_text="Marked as spam by ML detection")
+    spam_confidence = models.FloatField(default=0.0, help_text="Spam confidence score (0-1)")
+    reviewed_by_admin = models.BooleanField(default=False, help_text="Admin has reviewed spam flag")
+    manually_deleted = models.BooleanField(default=False, help_text="Manually deleted as spam by admin")
+    spam_detection_method = models.CharField(max_length=20, default='ml', help_text="Method used: 'ml' or 'rule'")
+    
     def __str__(self):
         return f"{self.tracking_code} - {self.category}"

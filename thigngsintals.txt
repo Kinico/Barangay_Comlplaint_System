@@ -1,1 +1,2 @@
 pip install pandas openpyxl reportlab
+pip install scikit-learn pandas numpy joblib nltk tensorflow

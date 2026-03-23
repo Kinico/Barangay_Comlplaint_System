@@ -25,4 +25,8 @@ urlpatterns = [
     path('export/excel/', views.export_complaints_excel, name='export_complaints_excel'),
     path('export/csv/', views.export_complaints_csv, name='export_complaints_csv'),
     path('export/pdf/', views.export_complaints_pdf, name='export_complaints_pdf'),
+    
+    # 🤖 ML Spam Detection URLs
+    path('train-ml/', views.train_ml_model, name='train_ml_model'),
+    path('review-spam/', views.review_spam, name='review_spam'),
 ]

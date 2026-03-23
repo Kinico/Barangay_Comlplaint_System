@@ -20,6 +20,7 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            flex-wrap: wrap;
         }
         .export-section {
             background: white;
@@ -44,6 +45,12 @@
             display: inline-block;
         }
         .export-btn:hover { background: #2e59d9; }
+        .btn-spam {
+            background: #dc3545;
+        }
+        .btn-spam:hover {
+            background: #c82333;
+        }
         .charts-container {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -74,6 +81,13 @@
             font-weight: bold;
             color: #4e73df;
         }
+        .ml-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .ml-card .stat-number {
+            color: white;
+        }
         .search-box {
             background: white;
             padding: 20px;
@@ -103,7 +117,8 @@
             width: 100%;
             background: white;
             border-radius: 10px;
-            overflow: hidden;
+            overflow-x: auto;
+            display: block;
             box-shadow: 0 2px 5px rgba(0,0,0,0.1);
         }
         th {
@@ -133,6 +148,7 @@
         .nav-links {
             display: flex;
             gap: 15px;
+            flex-wrap: wrap;
         }
         .nav-links a {
             color: #4e73df;
@@ -153,6 +169,7 @@
             margin-bottom: 20px;
         }
         .success { background: #d4edda; color: #155724; }
+        .warning { background: #fff3cd; color: #856404; }
         .export-menu {
             position: relative;
             display: inline-block;
@@ -177,169 +194,236 @@
         .export-dropdown a:hover {
             background: #f8f9fc;
         }
+        .status-pending, .status-in_progress, .status-resolved, .status-rejected {
+            padding: 5px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .status-pending { background: #fff3cd; color: #856404; }
+        .status-in_progress { background: #cce5ff; color: #004085; }
+        .status-resolved { background: #d4edda; color: #155724; }
+        .status-rejected { background: #f8d7da; color: #721c24; }
+        @media (max-width: 768px) {
+            .stats { grid-template-columns: repeat(2, 1fr); }
+            .charts-container { grid-template-columns: 1fr; }
+            .header { flex-direction: column; gap: 15px; }
+            table { font-size: 12px; }
+            th, td { padding: 8px; }
+        }
     </style>
 </head>
 <body>
-    <div class="header">
-        <h1>🏛️ Barangay Complaint Dashboard</h1>
-        <div class="nav-links">
-            <a href="{% url 'manage_categories' %}">📂 Categories</a>
-            <a href="{% url 'make_admin' %}">➕ Add Admin</a>
-            <a href="{% url 'submit_complaint' %}">📝 New Complaint</a>
-            <a href="{% url 'track_complaint' %}">🔍 Track</a>
-            <a href="{% url 'logout' %}" class="logout-btn">🚪 Logout</a>
-        </div>
-    </div>
-    
-    {% if messages %}
-        {% for message in messages %}
-            <div class="message success">{{ message }}</div>
-        {% endfor %}
-    {% endif %}
-    
-    <!-- Export Section -->
-    <div class="export-section">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
-            <h3 style="margin: 0;">📊 Analytics & Reports</h3>
-            <div class="export-buttons">
-                <div class="export-menu">
-                    <button onclick="toggleExportMenu()" class="export-btn">
-                        📥 Export Data ▼
-                    </button>
-                    <div id="exportMenu" class="export-dropdown">
-                        <a href="{% url 'export_complaints_csv' %}?date_range={{ date_range }}">📊 Export as CSV</a>
-                        <a href="{% url 'export_complaints_excel' %}?date_range={{ date_range }}">📗 Export as Excel</a>
-                        <a href="#" onclick="exportChartsAsImage()">🖼️ Export Charts as Image</a>
-                        <a href="{% url 'export_complaints_pdf' %}?date_range={{ date_range }}">📄 Export as PDF</a>
-                    </div>
-                </div>
-                
-                <select class="filter-select" onchange="filterByDate(this.value)">
-                    <option value="all" {% if date_range == 'all' %}selected{% endif %}>All Time</option>
-                    <option value="today" {% if date_range == 'today' %}selected{% endif %}>Today</option>
-                    <option value="week" {% if date_range == 'week' %}selected{% endif %}>This Week</option>
-                    <option value="month" {% if date_range == 'month' %}selected{% endif %}>This Month</option>
-                    <option value="year" {% if date_range == 'year' %}selected{% endif %}>This Year</option>
-                </select>
+    <div class="container">
+        <div class="header">
+            <h1>🏛️ Barangay Complaint Dashboard</h1>
+            <div class="nav-links">
+                <a href="{% url 'manage_categories' %}">📂 Categories</a>
+                <a href="{% url 'make_admin' %}">➕ Add Admin</a>
+                <a href="{% url 'submit_complaint' %}">📝 New Complaint</a>
+                <a href="{% url 'track_complaint' %}">🔍 Track</a>
+                <a href="{% url 'review_spam' %}" class="btn-spam export-btn" style="background: #dc3545;">
+                    🚨 Review Spam ({{ pending_review|default:0 }})
+                </a>
+                <a href="{% url 'logout' %}" class="logout-btn">🚪 Logout</a>
             </div>
         </div>
-    </div>
-    
-    <!-- Charts -->
-    <div class="charts-container" id="chartsContainer">
-        <div class="chart-card">
-            <h3>📊 Complaints by Status</h3>
-            <canvas id="statusChart" style="width:100%; height:200px;"></canvas>
-        </div>
-        <div class="chart-card">
-            <h3>📊 Complaints by Category</h3>
-            <canvas id="categoryChart" style="width:100%; height:200px;"></canvas>
-        </div>
-        <div class="chart-card">
-            <h3>📈 Last 7 Days</h3>
-            <canvas id="timeChart" style="width:100%; height:200px;"></canvas>
-        </div>
-    </div>
-    
-    <!-- Stats Cards -->
-    <div class="stats">
-        <div class="stat-card">
-            <div class="stat-number">{{ total_complaints }}</div>
-            <div class="stat-label">Total Complaints</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-number">{{ pending_count }}</div>
-            <div class="stat-label">Pending</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-number">{{ in_progress_count }}</div>
-            <div class="stat-label">In Progress</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-number">{{ resolved_count }}</div>
-            <div class="stat-label">Resolved</div>
-        </div>
-    </div>
-    
-    <!-- Search Box -->
-    <div class="search-box">
-        <form method="GET" class="search-form">
-            <input type="text" name="search" class="search-input" 
-                   placeholder="🔍 Search by tracking code, category, location, name, email..." 
-                   value="{{ search_query }}">
-            <input type="hidden" name="date_range" value="{{ date_range }}">
-            <button type="submit" class="export-btn">Search</button>
-            {% if search_query %}
-                <a href="{% url 'admin_dashboard' %}" class="export-btn" style="background: #6c757d;">Clear</a>
-            {% endif %}
-        </form>
-        {% if search_query %}
-            <p style="margin-top: 10px; color: #666;">
-                Showing results for: <strong>"{{ search_query }}"</strong> ({{ complaints.count }} found)
-            </p>
-        {% endif %}
-    </div>
-    
-    <!-- Complaints Table -->
-    <table>
-        <thead>
-            <tr>
-                <th>Tracking Code</th>
-                <th>Complainant</th>
-                <th>Category</th>
-                <th>Description</th>
-                <th>Location</th>
-                <th>Image</th>
-                <th>Status</th>
-                <th>Date</th>
-                <th>Action</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for complaint in complaints %}
-            <tr>
-                <td><strong>{{ complaint.tracking_code }}</strong></td>
-                <td>
-                    {{ complaint.submitted_by.get_full_name|default:complaint.submitted_by.username }}
-                </td>
-                <td>{{ complaint.category.name|default:"Uncategorized" }}</td>
-                <td>{{ complaint.description|truncatechars:50 }}</td>
-                <td>{{ complaint.location }}</td>
-                <td>
-                    {% if complaint.image %}
-                        <img src="{{ complaint.image.url }}" style="max-width: 50px; max-height: 50px; border-radius: 5px;">
-                    {% else %}
-                        No image
-                    {% endif %}
-                </td>
-                <td>
-                    <span class="status-{{ complaint.status }}">
-                        {{ complaint.get_status_display }}
-                    </span>
-                </td>
-                <td>{{ complaint.created_at|date:"M d, Y" }}</td>
-                <td>
-                    <form method="POST" action="{% url 'update_status' complaint.id %}" style="display: flex; gap: 5px;">
-                        {% csrf_token %}
-                        <select name="status" class="status-select">
-                            <option value="pending" {% if complaint.status == 'pending' %}selected{% endif %}>Pending</option>
-                            <option value="in_progress" {% if complaint.status == 'in_progress' %}selected{% endif %}>In Progress</option>
-                            <option value="resolved" {% if complaint.status == 'resolved' %}selected{% endif %}>Resolved</option>
-                            <option value="rejected" {% if complaint.status == 'rejected' %}selected{% endif %}>Rejected</option>
-                        </select>
-                        <button type="submit" class="update-btn">Update</button>
-                    </form>
-                </td>
-            </tr>
-            {% empty %}
-            <tr>
-                <td colspan="9" style="text-align: center; padding: 40px;">
-                    No complaints found.
-                </td>
-            </tr>
+        
+        {% if messages %}
+            {% for message in messages %}
+                <div class="message {% if message.tags == 'error' %}warning{% else %}success{% endif %}">
+                    {{ message }}
+                </div>
             {% endfor %}
-        </tbody>
-    </table>
+        {% endif %}
+        
+        <!-- Export Section -->
+        <div class="export-section">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 15px;">
+                <h3 style="margin: 0;">📊 Analytics & Reports</h3>
+                <div class="export-buttons">
+                    <div class="export-menu">
+                        <button onclick="toggleExportMenu()" class="export-btn">
+                            📥 Export Data ▼
+                        </button>
+                        <div id="exportMenu" class="export-dropdown">
+                            <a href="{% url 'export_complaints_csv' %}?date_range={{ date_range }}">📊 Export as CSV</a>
+                            <a href="{% url 'export_complaints_excel' %}?date_range={{ date_range }}">📗 Export as Excel</a>
+                            <a href="#" onclick="exportChartsAsImage()">🖼️ Export Charts as Image</a>
+                            <a href="{% url 'export_complaints_pdf' %}?date_range={{ date_range }}">📄 Export as PDF</a>
+                        </div>
+                    </div>
+                    
+                    <select class="filter-select" onchange="filterByDate(this.value)">
+                        <option value="all" {% if date_range == 'all' %}selected{% endif %}>All Time</option>
+                        <option value="today" {% if date_range == 'today' %}selected{% endif %}>Today</option>
+                        <option value="week" {% if date_range == 'week' %}selected{% endif %}>This Week</option>
+                        <option value="month" {% if date_range == 'month' %}selected{% endif %}>This Month</option>
+                        <option value="year" {% if date_range == 'year' %}selected{% endif %}>This Year</option>
+                    </select>
+                    
+                    <a href="{% url 'train_ml_model' %}" class="export-btn" style="background: #28a745;">
+                        🤖 {% if ml_trained %}Retrain ML Model{% else %}Train ML Model{% endif %}
+                    </a>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Stats Cards -->
+        <div class="stats">
+            <div class="stat-card">
+                <div class="stat-number">{{ total_complaints }}</div>
+                <div class="stat-label">Total Complaints</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">{{ pending_count }}</div>
+                <div class="stat-label">Pending</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">{{ in_progress_count }}</div>
+                <div class="stat-label">In Progress</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">{{ resolved_count }}</div>
+                <div class="stat-label">Resolved</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-number">{{ spam_count|default:0 }}</div>
+                <div class="stat-label">🚨 Flagged as Spam</div>
+            </div>
+            <!-- ML Model Status Card -->
+            <div class="stat-card ml-card">
+                <div style="color: white;">
+                    <div class="stat-number" style="font-size: 24px;">
+                        {% if ml_trained %}✅ ACTIVE{% else %}⚠️ NEEDS TRAINING{% endif %}
+                    </div>
+                    <div class="stat-label" style="color: rgba(255,255,255,0.9);">🤖 ML Model Status</div>
+                    <div style="font-size: 12px; margin-top: 8px;">
+                        {% if ml_trained %}
+                            Accuracy: {{ ml_accuracy }}
+                        {% else %}
+                            Train with 5+ reviewed complaints
+                        {% endif %}
+                    </div>
+                    <div style="margin-top: 10px;">
+                        <a href="{% url 'train_ml_model' %}" style="color: white; text-decoration: underline; font-size: 12px;">
+                            {% if ml_trained %}Retrain →{% else %}Train Now →{% endif %}
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Charts -->
+        <div class="charts-container" id="chartsContainer">
+            <div class="chart-card">
+                <h3>📊 Complaints by Status</h3>
+                <canvas id="statusChart" style="width:100%; height:200px;"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>📊 Complaints by Category</h3>
+                <canvas id="categoryChart" style="width:100%; height:200px;"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>📈 Last 7 Days</h3>
+                <canvas id="timeChart" style="width:100%; height:200px;"></canvas>
+            </div>
+        </div>
+        
+        <!-- Search Box -->
+        <div class="search-box">
+            <form method="GET" class="search-form">
+                <input type="text" name="search" class="search-input" 
+                       placeholder="🔍 Search by tracking code, category, location, name, email..." 
+                       value="{{ search_query }}">
+                <input type="hidden" name="date_range" value="{{ date_range }}">
+                <button type="submit" class="export-btn">Search</button>
+                {% if search_query %}
+                    <a href="{% url 'admin_dashboard' %}" class="export-btn" style="background: #6c757d;">Clear</a>
+                {% endif %}
+            </form>
+            {% if search_query %}
+                <p style="margin-top: 10px; color: #666;">
+                    Showing results for: <strong>"{{ search_query }}"</strong> ({{ complaints.count }} found)
+                </p>
+            {% endif %}
+        </div>
+        
+        <!-- Complaints Table -->
+        <div style="overflow-x: auto;">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Tracking Code</th>
+                        <th>Complainant</th>
+                        <th>Category</th>
+                        <th>Description</th>
+                        <th>Location</th>
+                        <th>Image</th>
+                        <th>Status</th>
+                        <th>Spam</th>
+                        <th>Date</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for complaint in complaints %}
+                    <tr>
+                        <td><strong>{{ complaint.tracking_code }}</strong></td>
+                        <td>
+                            {{ complaint.submitted_by.get_full_name|default:complaint.submitted_by.username }}
+                        </td>
+                        <td>{{ complaint.category.name|default:"Uncategorized" }}</td>
+                        <td>{{ complaint.description|truncatechars:50 }}</td>
+                        <td>{{ complaint.location }}</td>
+                        <td>
+                            {% if complaint.image %}
+                                <img src="{{ complaint.image.url }}" style="max-width: 50px; max-height: 50px; border-radius: 5px;">
+                            {% else %}
+                                No image
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span class="status-{{ complaint.status }}">
+                                {{ complaint.get_status_display }}
+                            </span>
+                        </td>
+                        <td>
+                            {% if complaint.is_spam %}
+                                <span style="background: #dc3545; color: white; padding: 3px 8px; border-radius: 10px; font-size: 11px;">
+                                    🚨 Spam ({{ complaint.spam_confidence|floatformat:0 }}%)
+                                </span>
+                            {% else %}
+                                <span style="background: #28a745; color: white; padding: 3px 8px; border-radius: 10px; font-size: 11px;">
+                                    ✓ Clean
+                                </span>
+                            {% endif %}
+                        </td>
+                        <td>{{ complaint.created_at|date:"M d, Y" }}</td>
+                        <td>
+                            <form method="POST" action="{% url 'update_status' complaint.id %}" style="display: flex; gap: 5px; flex-wrap: wrap;">
+                                {% csrf_token %}
+                                <select name="status" class="status-select">
+                                    <option value="pending" {% if complaint.status == 'pending' %}selected{% endif %}>Pending</option>
+                                    <option value="in_progress" {% if complaint.status == 'in_progress' %}selected{% endif %}>In Progress</option>
+                                    <option value="resolved" {% if complaint.status == 'resolved' %}selected{% endif %}>Resolved</option>
+                                    <option value="rejected" {% if complaint.status == 'rejected' %}selected{% endif %}>Rejected</option>
+                                </select>
+                                <button type="submit" class="update-btn">Update</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="10" style="text-align: center; padding: 40px;">
+                            No complaints found.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
 
     <script>
         // Chart data from Django
@@ -348,80 +432,91 @@
         const timeData = {{ time_data_json|safe }};
         
         // Status Chart
-        new Chart(document.getElementById('statusChart'), {
-            type: 'pie',
-            data: {
-                labels: statusData.labels,
-                datasets: [{
-                    data: statusData.data,
-                    backgroundColor: ['#ffc107', '#17a2b8', '#28a745', '#dc3545'],
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: true,
-                plugins: {
-                    legend: { position: 'bottom' }
+        if (document.getElementById('statusChart')) {
+            new Chart(document.getElementById('statusChart'), {
+                type: 'pie',
+                data: {
+                    labels: statusData.labels,
+                    datasets: [{
+                        data: statusData.data,
+                        backgroundColor: ['#ffc107', '#17a2b8', '#28a745', '#dc3545'],
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: { position: 'bottom' }
+                    }
                 }
-            }
-        });
+            });
+        }
         
         // Category Chart
-        new Chart(document.getElementById('categoryChart'), {
-            type: 'bar',
-            data: {
-                labels: categoryData.labels,
-                datasets: [{
-                    label: 'Number of Complaints',
-                    data: categoryData.data,
-                    backgroundColor: '#4e73df',
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: true,
-                scales: {
-                    y: { beginAtZero: true, ticks: { stepSize: 1 } }
+        if (document.getElementById('categoryChart')) {
+            new Chart(document.getElementById('categoryChart'), {
+                type: 'bar',
+                data: {
+                    labels: categoryData.labels,
+                    datasets: [{
+                        label: 'Number of Complaints',
+                        data: categoryData.data,
+                        backgroundColor: '#4e73df',
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    scales: {
+                        y: { beginAtZero: true, ticks: { stepSize: 1 } }
+                    }
                 }
-            }
-        });
+            });
+        }
         
         // Time Chart
-        new Chart(document.getElementById('timeChart'), {
-            type: 'line',
-            data: {
-                labels: timeData.labels,
-                datasets: [{
-                    label: 'Complaints',
-                    data: timeData.data,
-                    borderColor: '#1cc88a',
-                    backgroundColor: 'rgba(28, 200, 138, 0.1)',
-                    tension: 0.3,
-                    fill: true
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: true,
-                scales: {
-                    y: { beginAtZero: true, ticks: { stepSize: 1 } }
+        if (document.getElementById('timeChart')) {
+            new Chart(document.getElementById('timeChart'), {
+                type: 'line',
+                data: {
+                    labels: timeData.labels,
+                    datasets: [{
+                        label: 'Complaints',
+                        data: timeData.data,
+                        borderColor: '#1cc88a',
+                        backgroundColor: 'rgba(28, 200, 138, 0.1)',
+                        tension: 0.3,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    scales: {
+                        y: { beginAtZero: true, ticks: { stepSize: 1 } }
+                    }
                 }
-            }
-        });
+            });
+        }
         
         // Export functions
         function toggleExportMenu() {
             const menu = document.getElementById('exportMenu');
-            menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
+            if (menu) {
+                menu.style.display = menu.style.display === 'block' ? 'none' : 'block';
+            }
         }
         
         function exportChartsAsImage() {
-            html2canvas(document.getElementById('chartsContainer')).then(canvas => {
-                const link = document.createElement('a');
-                link.download = 'barangay-charts.png';
-                link.href = canvas.toDataURL('image/png');
-                link.click();
-            });
+            const container = document.getElementById('chartsContainer');
+            if (container) {
+                html2canvas(container).then(canvas => {
+                    const link = document.createElement('a');
+                    link.download = 'barangay-charts.png';
+                    link.href = canvas.toDataURL('image/png');
+                    link.click();
+                });
+            }
         }
         
         function filterByDate(range) {
@@ -432,9 +527,9 @@
         
         // Close export menu when clicking outside
         window.onclick = function(event) {
-            if (!event.target.matches('.export-btn')) {
-                const menu = document.getElementById('exportMenu');
-                if (menu) menu.style.display = 'none';
+            const menu = document.getElementById('exportMenu');
+            if (menu && !event.target.matches('.export-btn') && !event.target.closest('.export-menu')) {
+                menu.style.display = 'none';
             }
         }
     </script>

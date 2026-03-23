@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Review Spam - Barangay System</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f4f4;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1200px;
+            margin: auto;
+        }
+        .header {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .header h1 {
+            color: #333;
+        }
+        .spam-card {
+            background: white;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .spam-header {
+            background: #fff3cd;
+            padding: 15px 20px;
+            border-left: 5px solid #ffc107;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        .spam-high {
+            border-left-color: #dc3545;
+            background: #f8d7da;
+        }
+        .confidence-bar {
+            width: 150px;
+            height: 8px;
+            background: #e9ecef;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 8px;
+        }
+        .confidence-fill {
+            height: 100%;
+            background: #dc3545;
+            transition: width 0.3s;
+        }
+        .badge {
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 12px;
+            font-weight: bold;
+            display: inline-block;
+        }
+        .badge-ml {
+            background: #4e73df;
+            color: white;
+        }
+        .badge-rule {
+            background: #6c757d;
+            color: white;
+        }
+        .btn-approve {
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        .btn-delete {
+            background: #dc3545;
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-left: 10px;
+        }
+        .btn-primary {
+            background: #4e73df;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+        }
+        .spam-content {
+            padding: 20px;
+        }
+        .info-row {
+            margin-bottom: 12px;
+        }
+        .info-label {
+            font-weight: bold;
+            color: #4e73df;
+            width: 120px;
+            display: inline-block;
+        }
+        .description-box {
+            background: #f8f9fc;
+            padding: 12px;
+            border-radius: 5px;
+            margin-top: 8px;
+            line-height: 1.5;
+        }
+        .message-success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+        .empty-state {
+            text-align: center;
+            padding: 50px;
+            background: white;
+            border-radius: 10px;
+        }
+        .empty-state h3 {
+            margin-bottom: 10px;
+            color: #333;
+        }
+        .tracking-code {
+            font-family: monospace;
+            font-size: 16px;
+            font-weight: bold;
+            background: #e9ecef;
+            padding: 2px 8px;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <div>
+                <h1>🚨 Spam Complaint Review</h1>
+                <p style="color: #666; margin-top: 5px;">Review complaints flagged by ML detection</p>
+            </div>
+            <div>
+                <a href="{% url 'admin_dashboard' %}" class="btn-primary">← Back to Dashboard</a>
+            </div>
+        </div>
+        
+        {% if messages %}
+            {% for message in messages %}
+                <div class="message-success">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+        
+        {% if complaints %}
+            {% for complaint in complaints %}
+            <div class="spam-card">
+                <div class="spam-header {% if complaint.spam_confidence > 0.7 %}spam-high{% endif %}">
+                    <div>
+                        <strong class="tracking-code">{{ complaint.tracking_code }}</strong>
+                        <span class="badge {% if complaint.spam_detection_method == 'ml' %}badge-ml{% else %}badge-rule{% endif %}" style="margin-left: 10px;">
+                            {{ complaint.spam_detection_method|upper }}
+                        </span>
+                        <div class="confidence-bar">
+                            <div class="confidence-fill" style="width: {{ complaint.spam_confidence|floatformat:0 }}%"></div>
+                        </div>
+                        <small>Confidence: {{ complaint.spam_confidence|floatformat:0 }}%</small>
+                    </div>
+                    <div>
+                        <form method="POST" style="display: inline;">
+                            {% csrf_token %}
+                            <input type="hidden" name="complaint_id" value="{{ complaint.id }}">
+                            <input type="hidden" name="action" value="approve">
+                            <button type="submit" class="btn-approve">✅ Not Spam</button>
+                        </form>
+                        <form method="POST" style="display: inline;">
+                            {% csrf_token %}
+                            <input type="hidden" name="complaint_id" value="{{ complaint.id }}">
+                            <input type="hidden" name="action" value="delete">
+                            <button type="submit" class="btn-delete" onclick="return confirm('Delete this complaint?')">🗑️ Delete as Spam</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="spam-content">
+                    <div class="info-row">
+                        <span class="info-label">Complainant:</span>
+                        <span>{{ complaint.submitted_by.get_full_name|default:complaint.submitted_by.username }}</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Category:</span>
+                        <span>{{ complaint.category.name|default:"Uncategorized" }}</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Location:</span>
+                        <span>{{ complaint.location }}</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Date:</span>
+                        <span>{{ complaint.created_at|date:"F d, Y H:i" }}</span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Description:</span>
+                        <div class="description-box">
+                            {{ complaint.description|linebreaks }}
+                        </div>
+                    </div>
+                    {% if complaint.image %}
+                    <div class="info-row">
+                        <span class="info-label">Image:</span>
+                        <div style="margin-top: 8px;">
+                            <img src="{{ complaint.image.url }}" style="max-width: 200px; max-height: 200px; border-radius: 5px;">
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty-state">
+                <h3>✨ No spam complaints to review</h3>
+                <p>All flagged complaints have been reviewed. Great job!</p>
+                <a href="{% url 'admin_dashboard' %}" class="btn-primary" style="display: inline-block; margin-top: 20px;">Back to Dashboard</a>
+            </div>
+        {% endif %}
+    </div>
+</body>
+</html>
